@@ -1,91 +1,110 @@
-# Project 2 — Logistics & Delivery Performance Analytics
+# Project 2 - Logistics & Delivery Performance Analytics
 
 ## Business scenario
-A logistics company wants to understand why deliveries are late and where shipping costs are high. Build a simple data pipeline and performance scorecard using shipment, warehouse and carrier data.
+A logistics company wants to understand why deliveries are late and where shipping costs are high. This project builds a data pipeline and performance scorecard from shipment, warehouse and carrier data.
 
-## Tools and platform constraints
-Use Python, SQL, Snowflake Free Trial and/or Databricks. Microsoft Fabric may be used for a dashboard. Copilot access is not needed.
+## Solution overview
+1. **Python (pandas):** validate the CSVs, derive `is_late`, `delay_days` and `cost_per_km`, handle in-transit shipments, and write a cleaned dataset and quality report.
+2. **Databricks SQL:** load raw files into `logistics.staging`, build a curated `logistics.analytics` layer (two dimensions and one fact table), and calculate KPIs.
+3. **Dashboard:** Databricks AI/BI dashboard with KPI cards and trends, plus a Genie test.
+4. **Git and CI:** tests run locally and in GitHub Actions on every push.
 
-## Your assignment
-Complete the work in the phases below. Use the supplied CSV files as source data. Every CSV contains at least 500 data rows (excluding the header).
+Details: [`docs/source_to_target_mapping.md`](docs/source_to_target_mapping.md)
 
-### Phase 1 — Data understanding
-- Review shipments, warehouse and carrier files.
-- Define shipment grain and identify keys.
-- Identify how to classify late delivery: `actual_days > promised_days`.
-
-### Phase 2 — Python data quality
-- Load all CSVs with pandas.
-- Validate unique shipment IDs, positive distance/weight/cost and valid warehouse/carrier references.
-- Derive `is_late`, `delay_days` and `cost_per_km`.
-- Handle missing delivery dates for shipments still in transit without deleting those records.
-- Save a cleaned dataset and a short quality report.
-
-### Phase 3 — SQL analytics
-- Load raw files into Snowflake or Databricks.
-- Create a shipment fact table and warehouse/carrier dimensions.
-- Calculate on-time delivery %, average delay, total shipping cost, cost per km and return rate.
-- Compare carrier performance, warehouse performance and destination city performance.
-- Find the 10 most delayed destinations and the most expensive carrier per km.
-
-### Phase 4 — Dashboard and business recommendations
-- Create a dashboard or SQL report with KPI cards and monthly trend.
-- Provide at least 3 recommendations: carrier allocation, warehouse capacity or SLA improvement.
-- If Databricks Genie or Snowflake Cortex is available, test questions such as “Which carrier has the highest late-delivery rate?” Otherwise answer with SQL.
-
-### Phase 5 — Git CI/CD
-- Commit scripts, SQL and documentation to Git.
-- Write tests for unique shipment IDs, valid dimensions, non-negative delay and correct late flag.
-- Run tests locally and with GitHub Actions.
-
-## Required deliverables
-1. Source-to-target mapping and a short solution design.
-2. Python scripts/notebook for validation and transformation.
-3. SQL DDL, loading, transformation and analytical queries.
-4. A curated analytical layer with documented table grain and keys.
-5. At least 5 useful KPIs and 3 business recommendations.
-6. Git repository with meaningful commits, README and `.gitignore`.
-7. CI pipeline that installs dependencies and runs automated tests.
-8. Screenshots or exported results demonstrating successful execution.
-
-## Suggested folder structure
+## Folder structure
 ```text
-capstone_2_logistics_delivery/
-  data/
-  notebooks/
-  src/
-  sql/
-  tests/
-  .github/workflows/
-  README.md
+capstone_logistics_delivery/
+  .github/workflows/ci.yml   CI: install requirements, run pytest
+  data/                      original CSVs (never modified)
+    processed/               cleaned dataset and quality report (generated)
+  docs/                      source-to-target mapping and solution design
+  progress/                  phase notes (phase1 to phase4)
+  screenshots/               evidence of successful execution
+  sql/                       01_build_analytics.sql, 02_kpi_queries.sql
+  src/prepare_shipments.py   Python validation and transformation
+  tests/test_sources.py      automated tests
   requirements.txt
 ```
 
-## Working rules
-- Start with the CSV files in `data/`; do not modify the originals.
-- Use a separate `staging` and `analytics` schema/database layer.
-- Use clear names, comments and simple reusable functions.
-- Validate nulls, duplicates, data types, invalid values and referential integrity.
-- Do not hardcode credentials. Use environment variables or platform secrets.
-- Use the same logical model in Snowflake and Databricks; adapt only platform-specific syntax.
-- Do not assume Snowflake Cortex, Databricks Genie or Fabric Copilot is enabled. Complete the core SQL/dashboard work first. Treat AI assistants as optional enhancement.
+## How to reproduce
+**Python and tests**
+```bash
+pip install -r requirements.txt
+python src/prepare_shipments.py     # writes data/processed/shipments_clean.csv and quality_report.md
+python -m pytest                    # 10 tests should pass
+```
 
-## Evaluation rubric (100 points)
-| Area | Points |
-|---|---:|
-| Data understanding and source-to-target design | 10 |
-| Python ingestion, cleaning and validation | 20 |
-| SQL transformations and analytical queries | 20 |
-| Snowflake / Databricks implementation | 15 |
-| Dashboard, KPIs and business interpretation | 15 |
-| Git, tests and CI/CD | 15 |
-| Documentation and presentation | 5 |
+**Databricks**
+1. Create catalog `logistics` with schemas `staging` and `analytics`.
+2. Upload the three CSVs from `data/` as `staging.shipments_raw`, `staging.warehouses_raw` and `staging.carriers_raw`.
+3. Run `sql/01_build_analytics.sql` (builds the analytics tables and runs integrity checks; every violation count should be 0).
+4. Run the queries in `sql/02_kpi_queries.sql`.
+5. Build the dashboard from datasets Q1, Q2, Q3, Q4 and Q7.
+
+No credentials are stored in the repository; Databricks and GitHub authentication are handled by the platforms.
+
+## Analytical model
+| Table | Grain | Keys |
+|---|---|---|
+| `analytics.dim_warehouse` | one row per warehouse | PK `warehouse_id` |
+| `analytics.dim_carrier` | one row per carrier | PK `carrier_id` |
+| `analytics.fact_shipments` | one row per shipment | PK `shipment_id`; FK `warehouse_id`, `carrier_id` |
+
+## Definitions
+- **Late:** `actual_days > promised_days`.
+- **Completed:** shipment is not in transit. In-transit shipments (70) are kept but excluded from late and delay metrics.
+- **On-time %:** on-time completed shipments / completed shipments.
+- **Average delay:** mean of `delay_days` (never negative) over completed shipments.
+- **Cost per km:** total cost / total distance.
+- **Return rate:** returned shipments / all shipments.
+
+## Data quality summary
+1,100 shipments loaded and reconciled at every layer. No duplicates, invalid references, non-positive values or invalid statuses. 70 in-transit shipments retained. 17 short-haul shipments (under 30 km) have flat-style charges and are excluded from cost-per-km rankings only.
+
+## KPIs
+| KPI | Value |
+|---|---|
+| Total shipments | 1,100 |
+| On-time delivery % | 55.63 |
+| Average delay (days) | 0.89 |
+| Total shipping cost | 850,328.52 |
+| Cost per km | 1.0083 |
+| Return rate % | 3.27 |
+
+## Key findings
+- **Service type:** Economy is the weakest on all measures (48.77% on-time, 1.00 day average delay, 1.0611 cost per km). Standard is best (59.67%, 0.81 days, 0.9519).
+- **Region:** Central is best (59.82% on-time), East is worst (51.98%). Cost per km is nearly flat across regions.
+- **City:** On-time ranges from 50.36% (Vijayawada) to 59.63% (Hyderabad). Differences are small. Only 7 cities exist.
+- **Delays:** late shipments are spread evenly across 1, 2 and 3 days (154, 151 and 152).
+- **Carrier late rate:** Carrier490 has the highest late-delivery rate (100%, 6 of 6 completed shipments). Genie and the SQL query (Q8) agree.
+- **Cost anomaly:** short-haul shipments distort cost per km (52.34 vs 0.99).
+
+## Business recommendations
+1. **Carrier allocation:** shift volume from Economy toward Standard or Express where promised days allow. Review Carrier490's performance.
+2. **Warehouse capacity:** review capacity, staffing and cut-off times at East and West warehouses, using Central as the benchmark.
+3. **SLA improvement:** a 1-day buffer would lift on-time delivery from 55.6% to about 70.6%, and 2 days to about 85.2% (what-if estimates). A uniform buffer only masks the problem, so fix root causes first and use a 1-day buffer on Economy as an interim step.
+4. **Pricing (optional):** review short-haul pricing.
+
+## Dashboard and Genie
+Screenshots are in `screenshots/`. The dashboard has six KPI cards, a monthly on-time trend, service type and region charts, a city table and the recommendations. Genie answered "Which carrier has the highest late-delivery rate?" with Carrier490 at 100%, matching SQL query Q8.
+
+## Testing and CI
+`tests/test_sources.py` checks row counts, unique shipment IDs, valid warehouse and carrier references, valid statuses, positive numeric fields, non-negative delay, a correct late flag, in-transit rows kept with unknown outcome, and positive cost per km. GitHub Actions (`.github/workflows/ci.yml`) installs `requirements.txt` and runs `pytest` on every push and pull request.
+
+## Limitations
+- Individual warehouses and carriers have only 1 to 4 shipments each, so comparisons use region and service type.
+- Region and city gaps are small and indicative, not conclusive.
+- Carrier490's 100% late rate rests on 6 shipments.
+- What-if SLA figures assume actual delivery times stay unchanged.
+
+## Progress notes
+See `progress/phase1.md` to `progress/phase4.md`.
 
 ## Completion checklist
-- [ ] All source files loaded successfully
-- [ ] Row counts reconciled between source and staging
-- [ ] Data quality checks pass
-- [ ] Curated tables created
-- [ ] KPI queries produce sensible results
-- [ ] Automated tests pass locally and in CI
-- [ ] README explains how to reproduce the solution
+- [x] All source files loaded successfully
+- [x] Row counts reconciled between source and staging
+- [x] Data quality checks pass
+- [x] Curated tables created
+- [x] KPI queries produce sensible results
+- [x] Automated tests pass locally and in CI
+- [x] README explains how to reproduce the solution
